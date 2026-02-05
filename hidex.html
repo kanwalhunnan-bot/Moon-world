@@ -1,0 +1,63 @@
+import torch
+from diffusers import StableDiffusionPipeline, DiffusionPipeline, DPMSolverMultistepScheduler
+from PIL import Image
+
+# --- सेटअप: क्या आपके पास GPU है? ---
+device = "cuda" if torch.cuda.is_available() else "cpu"
+print(f"Using device: {device}")
+
+if device == "cpu":
+    print("Warning: CPU पर यह बहुत धीमा चलेगा। कृपया GPU (Google Colab) का उपयोग करें।")
+
+# --- फंक्शन 1: इमेज जनरेशन (Stable Diffusion) ---
+def generate_image(prompt):
+    print("AI इमेज मॉडल लोड हो रहा है...")
+    # Stable Diffusion मॉडल लोड करना
+    pipe = StableDiffusionPipeline.from_pretrained(
+        "runwayml/stable-diffusion-v1-5", 
+        torch_dtype=torch.float16 if device == "cuda" else torch.float32
+    )
+    pipe = pipe.to(device)
+    
+    print(f"इमेज बनाई जा रही है: '{prompt}'")
+    image = pipe(prompt).images[0]
+    file_name = "generated_image.png"
+    image.save(file_name)
+    print(f"इमेज सेव हो गई: {file_name}")
+    return image
+
+# --- फंक्शन 2: वीडियो जनरेशन (ModelScope Text-to-Video) ---
+def generate_video(prompt, seconds=4): 
+    # नोट: ओपन-सोर्स मॉडल अभी छोटे (2-4 सेकंड) वीडियो अच्छे बनाते हैं।
+    # 10 सेकंड के लिए बहुत ज्यादा मेमोरी चाहिए होती है।
+    
+    print("AI वीडियो मॉडल लोड हो रहा है...")
+    pipe = DiffusionPipeline.from_pretrained(
+        "damo-vilab/text-to-video-ms-1.7b", 
+        torch_dtype=torch.float16 if device == "cuda" else torch.float32, 
+        variant="fp16"
+    )
+    pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
+    pipe.enable_model_cpu_offload() # मेमोरी बचाने के लिए
+    
+    print(f"वीडियो बनाया जा रहा है: '{prompt}'")
+    # frames की संख्या समय तय करती है (approx 8-10 frames per second)
+    num_frames = seconds * 8 
+    video_frames = pipe(prompt, num_inference_steps=25, num_frames=num_frames).frames[0]
+    
+    # वीडियो को GIF या MP4 के रूप में सेव करना
+    from diffusers.utils import export_to_video
+    video_path = export_to_video(video_frames, "generated_video.mp4", fps=8)
+    print(f"वीडियो सेव हो गया: {video_path}")
+    return video_path
+
+# --- AI को कमांड दें ---
+
+# 1. इमेज बनाएं
+my_prompt_img = "A futuristic cyberpunk city with neon lights, highly detailed, 8k"
+generate_image(my_prompt_img)
+
+# 2. वीडियो बनाएं (मेमोरी बचाने के लिए इमेज मॉडल के बाद चलाएं)
+# ध्यान दें: वीडियो बनाने में काफी समय और GPU लगता है
+my_prompt_vid = "A robot dancing in the rain, high quality"
+# generate_video(my_prompt_vid, seconds=4)
